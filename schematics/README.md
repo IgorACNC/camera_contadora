@@ -1,9 +1,8 @@
 # Esquemáticos
 
-Esta pasta vai receber o esquemático do hardware:
+Esquemático feito no **Cirkit Designer**: ESP32-CAM AI Thinker ligada ao programador ESP32-CAM-MB (USB, chip CH340G), alimentação 5 V pelo USB.
 
-- ESP32-CAM AI Thinker + programador ESP32-CAM-MB + fonte 5 V;
-- arquivos: Fritzing (`.fzz`) e imagem (`.png`).
+![Esquemático ESP32-CAM + ESP32-CAM-MB](circuit_image.png)
 
 ## Ligações da câmera (já feitas na placa)
 

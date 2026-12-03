@@ -1,8 +1,29 @@
 # camera_contadora — contagem de ovos de *Aedes aegypti* em ovitrampas
 
-Sistema IoT que fotografa ovitrampas com uma **ESP32-CAM** e conta os ovos de *Aedes aegypti* com um modelo **YOLO**. As fotos chegam ao PC via **MQTT**, e um script Python pede a foto, recebe a imagem e roda a contagem.
+Sistema IoT que fotografa ovitrampas com uma **ESP32-CAM** e conta os ovos de *Aedes aegypti* com um modelo **YOLO**. O dashboard pede a foto via **MQTT**, um serviço Python roda o modelo e o resultado aparece no dashboard em tempo real.
 
-Projeto da disciplina **Sistemas Embarcados** (CESAR School).
+Projeto da disciplina **Sistemas Embarcados** (CESAR School) — Grupo 7, **DengueRadar**.
+
+## Equipe
+
+| Nome | GitHub |
+|------|--------|
+| Arthur L. Pacheco | `@arthurlealp` |
+| Bruno C. Feitosa | `@BrunofCarvalhoo` |
+| Guilherme C. Almeida | `@GuiCalmeida87` |
+| Igor A. C. N. Couto | `@IgorACNC` |
+| Lucas S. M. Caldas | `@Souto1002` |
+| Raul V. F. Silva | `@raulferraz85` |
+| William M. J. Souza | `@william-mjsouza` |
+
+## Requisitos da disciplina
+
+- ✅ ESP32 (ESP32-CAM) com sensor de imagem OV2640
+- ✅ Wi-Fi + MQTT (Mosquitto)
+- ✅ Firmware PlatformIO + FreeRTOS (task `mqtt_camera`)
+- ✅ Dashboard em tempo real
+- ✅ Relatório por e-mail (bônus)
+- ✅ Estrutura do repositório
 
 ## Arquitetura
 
@@ -17,10 +38,18 @@ dashboard ◄── ovitrampa/servico/status (online/offline, retido)
 Todas as mensagens passam pelo Mosquitto no PC (porta 1883).
 ```
 
+![Arquitetura MQTT](docs/img/arquitetura_mqtt.png)
+
 1. O dashboard (ou o `captura_mqtt.py`) publica um pedido em `ovitrampa/cam1/capturar`.
 2. A ESP32-CAM tira uma foto SVGA (800x600) e publica o JPEG em `ovitrampa/cam1/foto`.
 3. O `servico_contagem.py` recebe a foto, roda o YOLO e salva a original e a anotada em `capturas/`.
 4. O serviço publica o resultado em JSON em `ovitrampa/cam1/contagem`, e o dashboard mostra.
+
+### Hardware
+
+![Esquemático](schematics/circuit_image.png)
+
+ESP32-CAM AI Thinker com o programador ESP32-CAM-MB. Detalhes e pinos da câmera em [`schematics/README.md`](schematics/README.md).
 
 ## Como rodar tudo
 
@@ -260,6 +289,8 @@ Todos os comandos rodam a partir da raiz, com `python/.venv/Scripts/python.exe`:
 
 O modelo final (`python/runs/ovos_yolo26s-2/weights/best.pt` + `conf_contagem.txt`) está versionado. O `last.pt` e os demais pesos ficam fora do git.
 
+Avaliação completa do modelo (detecção, contagem, erro por densidade e gráficos): [`docs/avaliacao_modelo.md`](docs/avaliacao_modelo.md), gerada por `python/treino/analisar_contagem.py`.
+
 ### MLflow (rastreamento de experimentos e registro do modelo)
 
 O treino, a avaliação e o modelo ficam registrados no **MLflow** (`python/rastreio_mlflow.py`). O `mlflow` vem no `requirements-treino.txt`.
@@ -300,6 +331,7 @@ https://universe.roboflow.com/mosquito-eggs/aedes-eggs-mntab/dataset/6
 |---------|----------|
 | `esp32-esp8266/` | Submódulo com o firmware da ESP32-CAM (PlatformIO + FreeRTOS) |
 | `python/` | Scripts de captura (`captura_mqtt.py`), contagem (`contar_ovos.py`) e treino (`treino/`), além do zip do dataset |
+| `applications/README.md` | Índice das aplicações (backend, frontend e contador) |
 | `applications/contador/` | Serviço de contagem via MQTT (`servico_contagem.py`) e script de teste (`enviar_imagem.py`) |
 | `python/dashboard/` | Backend do dashboard (API, WebSocket, cliente MQTT, SQLite) |
 | `dashboard-web/` | Frontend React do dashboard |
