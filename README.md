@@ -284,6 +284,7 @@ Todos os comandos rodam a partir da raiz, com `python/.venv/Scripts/python.exe`:
 | `python/treino/preparar_dataset.py` | Extrai o zip do dataset e gera `python/datasets/ovos/` com a classe única e o `data.yaml`. Também tira do treino as imagens que vêm da mesma foto original de uma imagem de validação ou teste. |
 | `python/treino/treinar.py` | Treina o YOLO26s (150 épocas, patience 30). Opções: `--batch` (padrão 8), `--workers` (padrão 2) e `--retomar <last.pt>`, que continua um treino interrompido, inclusive em outra máquina. |
 | `python/treino/avaliar_contagem.py` | Imprime mAP50, mAP50-95, precisão e recall no teste. Escolhe na validação o limiar de confiança de menor erro de contagem (MAE) e mede o MAE no teste. Salva o limiar em `weights/conf_contagem.txt`. |
+| `python/treino/gerar_recortes.py` | Gera o dataset de recortes 32×32 "ovo" × "não-ovo" para os modelos clássicos, em `python/datasets/recortes/{train,valid,test}.npz` (rodar depois do `preparar_dataset.py`). Também traz `extrair_hog`, que extrai as 324 features HOG de cada recorte. |
 | `python/treino/registrar_mlflow.py` | Importa no MLflow um treino já feito (padrão: `ovos_yolo26s-2`) e registra o modelo com o alias `producao`. Veja [MLflow](#mlflow-rastreamento-de-experimentos-e-registro-do-modelo). |
 | `python/contar_ovos.py <imagens...>` | Mostra "N ovos" por imagem e salva as imagens anotadas em `capturas/anotadas/`. Opções: `--modelo` (caminho ou `models:/...` do MLflow) e `--conf`. |
 
@@ -331,6 +332,8 @@ https://universe.roboflow.com/mosquito-eggs/aedes-eggs-mntab/dataset/6
 |---------|----------|
 | `esp32-esp8266/` | Submódulo com o firmware da ESP32-CAM (PlatformIO + FreeRTOS) |
 | `python/` | Scripts de captura (`captura_mqtt.py`), contagem (`contar_ovos.py`) e treino (`treino/`), além do zip do dataset |
+| `python/treino/gerar_recortes.py` | Dataset de recortes "ovo" × "não-ovo" + features HOG para os modelos clássicos |
+| `notebooks/` | EDA e experimentos (`01_eda.ipynb`: análise exploratória e preparação dos dados, executado com as saídas) |
 | `applications/README.md` | Índice das aplicações (backend, frontend e contador) |
 | `applications/contador/` | Serviço de contagem via MQTT (`servico_contagem.py`) e script de teste (`enviar_imagem.py`) |
 | `python/dashboard/` | Backend do dashboard (API, WebSocket, cliente MQTT, SQLite) |
