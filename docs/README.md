@@ -2,8 +2,9 @@
 
 Esta pasta guarda os relatórios do projeto:
 
-- `Relatorio_CheckPoint_Grupo7.pdf`: relatório do checkpoint (17/11).
-- O relatório final, no modelo CSBC/ABNT2, será entregue em 03/12.
+- [`Relatorio_CheckPoint_Sistemas_Embarcados_CESAR_School_2026.1.docx.pdf`](Relatorio_CheckPoint_Sistemas_Embarcados_CESAR_School_2026.1.docx.pdf): relatório do checkpoint (17/11).
+- Relatório final (modelo CSBC): `Projeto_Embarcados_Grupo7.pdf`
+- [`img/arquitetura_mqtt.png`](img/arquitetura_mqtt.png): figura da arquitetura (ESP32-CAM, broker, serviço de contagem e dashboard, com os tópicos MQTT).
 
 ## Resultados do modelo
 

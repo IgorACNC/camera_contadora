@@ -1,8 +1,29 @@
 # camera_contadora — contagem de ovos de *Aedes aegypti* em ovitrampas
 
-Sistema IoT que fotografa ovitrampas com uma **ESP32-CAM** e conta os ovos de *Aedes aegypti* com um modelo **YOLO**. As fotos chegam ao PC via **MQTT**, e um script Python pede a foto, recebe a imagem e roda a contagem.
+Sistema IoT que fotografa ovitrampas com uma **ESP32-CAM** e conta os ovos de *Aedes aegypti* com um modelo **YOLO**. O dashboard pede a foto via **MQTT**, um serviço Python roda o modelo e o resultado aparece no dashboard em tempo real.
 
-Projeto da disciplina **Sistemas Embarcados** (CESAR School).
+Projeto da disciplina **Sistemas Embarcados** (CESAR School) — Grupo 7, **DengueRadar**.
+
+## Equipe
+
+| Nome | GitHub |
+|------|--------|
+| Arthur L. Pacheco | `@arthurlealp` |
+| Bruno C. Feitosa | `@BrunofCarvalhoo` |
+| Guilherme C. Almeida | `@GuiCalmeida87` |
+| Igor A. C. N. Couto | `@IgorACNC` |
+| Lucas S. M. Caldas | `@Souto1002` |
+| Raul V. F. Silva | `@raulferraz85` |
+| William M. J. Souza | `@william-mjsouza` |
+
+## Requisitos da disciplina
+
+- ✅ ESP32 (ESP32-CAM) com sensor de imagem OV2640
+- ✅ Wi-Fi + MQTT (Mosquitto)
+- ✅ Firmware PlatformIO + FreeRTOS (task `mqtt_camera`)
+- ✅ Dashboard em tempo real
+- ✅ Relatório por e-mail (bônus)
+- ✅ Estrutura do repositório
 
 ## Arquitetura
 
@@ -300,6 +321,7 @@ https://universe.roboflow.com/mosquito-eggs/aedes-eggs-mntab/dataset/6
 |---------|----------|
 | `esp32-esp8266/` | Submódulo com o firmware da ESP32-CAM (PlatformIO + FreeRTOS) |
 | `python/` | Scripts de captura (`captura_mqtt.py`), contagem (`contar_ovos.py`) e treino (`treino/`), além do zip do dataset |
+| `applications/README.md` | Índice das aplicações (backend, frontend e contador) |
 | `applications/contador/` | Serviço de contagem via MQTT (`servico_contagem.py`) e script de teste (`enviar_imagem.py`) |
 | `python/dashboard/` | Backend do dashboard (API, WebSocket, cliente MQTT, SQLite) |
 | `dashboard-web/` | Frontend React do dashboard |
