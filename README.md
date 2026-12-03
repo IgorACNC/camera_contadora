@@ -38,10 +38,18 @@ dashboard ◄── ovitrampa/servico/status (online/offline, retido)
 Todas as mensagens passam pelo Mosquitto no PC (porta 1883).
 ```
 
+![Arquitetura MQTT](docs/img/arquitetura_mqtt.png)
+
 1. O dashboard (ou o `captura_mqtt.py`) publica um pedido em `ovitrampa/cam1/capturar`.
 2. A ESP32-CAM tira uma foto SVGA (800x600) e publica o JPEG em `ovitrampa/cam1/foto`.
 3. O `servico_contagem.py` recebe a foto, roda o YOLO e salva a original e a anotada em `capturas/`.
 4. O serviço publica o resultado em JSON em `ovitrampa/cam1/contagem`, e o dashboard mostra.
+
+### Hardware
+
+![Esquemático](schematics/circuit_image.png)
+
+ESP32-CAM AI Thinker com o programador ESP32-CAM-MB. Detalhes e pinos da câmera em [`schematics/README.md`](schematics/README.md).
 
 ## Como rodar tudo
 
@@ -280,6 +288,8 @@ Todos os comandos rodam a partir da raiz, com `python/.venv/Scripts/python.exe`:
 | `python/contar_ovos.py <imagens...>` | Mostra "N ovos" por imagem e salva as imagens anotadas em `capturas/anotadas/`. Opções: `--modelo` (caminho ou `models:/...` do MLflow) e `--conf`. |
 
 O modelo final (`python/runs/ovos_yolo26s-2/weights/best.pt` + `conf_contagem.txt`) está versionado. O `last.pt` e os demais pesos ficam fora do git.
+
+Avaliação completa do modelo (detecção, contagem, erro por densidade e gráficos): [`docs/avaliacao_modelo.md`](docs/avaliacao_modelo.md), gerada por `python/treino/analisar_contagem.py`.
 
 ### MLflow (rastreamento de experimentos e registro do modelo)
 

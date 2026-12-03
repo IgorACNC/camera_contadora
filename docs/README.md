@@ -25,3 +25,5 @@ YOLO26s (run `ovos_yolo26s-2`), medido no conjunto de teste com conf 0,40 e `max
 | Limiar de confiança | 0,40 |
 
 O erro se concentra em imagens com mais de 100 ovos (MAE 18,6). Até 100 ovos, o MAE fica em até 2.
+
+Análise completa (validação × teste, faixas de densidade, piores imagens, gráficos e limitações): [avaliacao_modelo.md](avaliacao_modelo.md).
