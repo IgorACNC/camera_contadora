@@ -7,3 +7,4 @@ jupyter==1.1.1
 scikit-image==0.26.0
 scikit-learn==1.9.1
 optuna==5.1.0
+skops==0.16.0
