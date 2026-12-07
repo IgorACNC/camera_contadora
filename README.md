@@ -22,6 +22,31 @@ Relatório de Aprendizado de Máquina (modelo SBC): [`reports/Projeto_AM_Grupo7.
 | Raul V. F. Silva | `@raulferraz85` |
 | William M. J. Souza | `@william-mjsouza` |
 
+## Requisitos das disciplinas
+
+**Sistemas Embarcados**
+
+- ✅ ESP32 (ESP32-CAM) com o sensor de imagem OV2640 e o LED de flash como atuador ([Firmware](#firmware-da-câmera-outro-repositório))
+- ✅ Wi-Fi + MQTT (Mosquitto) ([MQTT](#mqtt))
+- ✅ Firmware PlatformIO + FreeRTOS (task `mqtt_camera`)
+- ✅ Dashboard em tempo real ([Dashboard](#dashboard-tempo-real))
+- ✅ Relatório CSBC ([`docs/Projeto_Embarcados_Grupo7.pdf`](docs/Projeto_Embarcados_Grupo7.pdf))
+- ✅ Estrutura do repositório ([Estrutura de pastas](#estrutura-de-pastas))
+- ✅ Relatório por e-mail (bônus) ([Enviar relatório PDF por e-mail](#enviar-relatório-pdf-por-e-mail))
+- IPv6 (bônus opcional): não implementado; o firmware usa o core Arduino 2.0.17, sem suporte a IPv6 no WiFiClient/PubSubClient
+
+**Aprendizado de Máquina**
+
+- ✅ EDA e preparação dos dados ([`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb))
+- ✅ Validação (holdout + k-fold agrupado) e otimização com Optuna ([`notebooks/02_modelagem.ipynb`](notebooks/02_modelagem.ipynb))
+- ✅ Baseline + KNN, Random Forest e MLP ([`notebooks/02_modelagem.ipynb`](notebooks/02_modelagem.ipynb))
+- ✅ MLflow: 3 experimentos + Model Registry ([MLflow](#mlflow-rastreamento-de-experimentos-e-registro-do-modelo))
+- ✅ Airflow ([`dags/pipeline_dados.py`](dags/pipeline_dados.py))
+- ✅ API de inferência ([API de inferência](#api-de-inferência))
+- ✅ Dashboard com as métricas do modelo ([Dashboard](#dashboard-tempo-real))
+- ✅ Docker Compose com um comando ([Rodar com Docker](#rodar-com-docker))
+- ✅ Relatório SBC ([`reports/Projeto_AM_Grupo7.pdf`](reports/Projeto_AM_Grupo7.pdf))
+
 ## Arquitetura
 
 ```
@@ -160,6 +185,26 @@ No PowerShell, para simular: `$env:DASHBOARD_ARGS="--simular"; docker compose up
   - **Disparar na hora:** pelo botão *Trigger* da UI, ou `docker compose exec airflow airflow dags trigger pipeline_dados`.
   - **Onde ficam os dados:** a pasta `python/` do PC é montada no container, então os dados preparados caem em `python/datasets/`, onde os scripts de treino do venv já leem.
 - **MLflow:** http://localhost:5000. O treino roda no venv; o MLflow roda no Compose ou local. Para os scripts usarem o servidor do Compose, defina antes `$env:MLFLOW_TRACKING_URI="http://localhost:5000"` (PowerShell). Sem a variável, eles usam o `python/mlflow.db` local.
+
+### Primeira vez: popular o MLflow do Compose
+
+O MLflow do Compose começa vazio. Sem este passo, o painel "Modelo em produção" do dashboard mostra "Métricas do modelo indisponíveis". Com os serviços no ar, rode no PC, da raiz, no PowerShell:
+
+```powershell
+$env:MLFLOW_TRACKING_URI="http://localhost:5000"
+python/.venv/Scripts/python.exe python/treino/registrar_mlflow.py   # YOLO + alias @producao (segundos, sem dataset nem GPU)
+```
+
+**Opcional**, para as métricas de teste do YOLO no painel e para os experimentos de Aprendizado de Máquina (com a mesma variável):
+
+```powershell
+python/.venv/Scripts/python.exe python/treino/preparar_dataset.py
+python/.venv/Scripts/python.exe python/treino/gerar_recortes.py
+python/.venv/Scripts/python.exe python/treino/avaliar_contagem.py --modelo python/runs/ovos_yolo26s-2/weights/best.pt   # métricas teste/*
+python/.venv/Scripts/python.exe python/treino/treinar_classicos.py   # ~53 min: experimentos am-* e classificador-ovos-hog
+```
+
+Rode o `preparar_dataset.py` no PC, e não pela DAG, antes do `avaliar_contagem.py`: o `data.yaml` gerado pela DAG aponta para o caminho de dentro do container. Os recortes da DAG servem para o `treinar_classicos.py`.
 
 ## Firmware da câmera (outro repositório)
 
