@@ -104,8 +104,12 @@ class CameraMQTT:
     def _publicar_pedido(self):
         self._client.publish(TOPICO_PEDIDO, b"1")
 
-    def capturar(self, timeout: float) -> dict:
-        """Pede uma foto e devolve o JSON da contagem. Bloqueia: chamar fora do event loop (asyncio.to_thread)."""
+    def capturar(self, timeout: float, foto: bytes | None = None) -> dict:
+        """Pede uma foto e devolve o JSON da contagem. Bloqueia: chamar fora do event loop (asyncio.to_thread).
+
+        Com `foto` (bytes JPEG/PNG), publica a imagem direto no tópico da foto, sem envolver a câmera:
+        é a inferência pedida pela API.
+        """
         if not self.estado.conectado:
             raise ErroCaptura(f"Broker MQTT desconectado ({self.host}:{self.port})")
         if not self.estado.servico_online:
@@ -114,9 +118,14 @@ class CameraMQTT:
         with self._lock:
             self._esperando, self._resultado = evento, None
         try:
-            self._publicar_pedido()
+            if foto is None:
+                self._publicar_pedido()
+            else:
+                self._client.publish(TOPICO_FOTO, foto)
             # A primeira contagem que chegar dentro do prazo é a resposta deste pedido.
             if not evento.wait(timeout):
+                if foto is not None:
+                    raise ErroCaptura(f"O serviço de contagem não respondeu em {timeout:.0f} s")
                 self.estado.camera = "sem_resposta"
                 raise ErroCaptura(f"A câmera não respondeu em {timeout:.0f} s")
             with self._lock:

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useDashboard } from "./useDashboard.js";
 import StatusBar from "./components/StatusBar.jsx";
 import Kpis from "./components/Kpis.jsx";
+import Modelo from "./components/Modelo.jsx";
 import Controles from "./components/Controles.jsx";
 import Etapas from "./components/Etapas.jsx";
 import Foto from "./components/Foto.jsx";
@@ -39,6 +40,7 @@ export default function App() {
       )}
 
       <Kpis capturas={capturas} />
+      <Modelo />
 
       <div className="grade">
         <div className="coluna">

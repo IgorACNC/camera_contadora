@@ -43,11 +43,11 @@ MAX_DET = 1000
 GRAFICOS = ("*.png", "*.jpg", "results.csv", "args.yaml")
 
 
-def configurar():
-    """Define a tracking URI e o experimento. Devolve o experimento ativo."""
+def configurar(nome: str | None = None):
+    """Define a tracking URI e o experimento (`nome`, se vier). Devolve o experimento ativo."""
     uri = os.environ.get("MLFLOW_TRACKING_URI") or URI_PADRAO
     mlflow.set_tracking_uri(uri)
-    nome = os.environ.get("MLFLOW_EXPERIMENT_NAME") or EXPERIMENTO_PADRAO
+    nome = nome or os.environ.get("MLFLOW_EXPERIMENT_NAME") or EXPERIMENTO_PADRAO
     if mlflow.get_experiment_by_name(nome) is None and uri.startswith("sqlite:///"):
         # Com SQLite, o padrão do MLflow é ./mlruns relativo ao diretório atual, que muda conforme
         # de onde o script roda: fixa os artefatos em mlruns/ ao lado do arquivo .db.

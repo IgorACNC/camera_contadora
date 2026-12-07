@@ -158,6 +158,12 @@ h2 {
   gap: 2px;
   box-shadow: var(--sombra);
 }
+.card .kpis {
+  margin-bottom: 12px;
+}
+.modelo-comparacao {
+  font-size: 13px;
+}
 .kpi-rotulo {
   color: var(--texto-fraco);
   font-size: 12.5px;

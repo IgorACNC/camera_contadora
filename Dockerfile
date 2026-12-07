@@ -1,6 +1,8 @@
-# Imagens do camera_contadora. Um Dockerfile, dois alvos:
+# Imagens do camera_contadora. Um Dockerfile, quatro alvos:
 #   docker build --target contador  -t camera-contadora/contador .
 #   docker build --target dashboard -t camera-contadora/dashboard .
+#   docker build --target mlflow    -t camera-contadora/mlflow .
+#   docker build --target airflow   -t camera-contadora/airflow .
 # Normalmente tudo sobe junto com `docker compose up --build` (ver docker-compose.yml).
 
 # ---------- frontend do dashboard (React + Vite) ----------
@@ -58,3 +60,17 @@ COPY --from=front /front/dist dashboard-web/dist
 EXPOSE 8000
 ENTRYPOINT ["python", "python/servidor_dashboard.py", "--host", "0.0.0.0"]
 CMD ["--mqtt-host", "mosquitto"]
+
+# ---------- servidor MLflow (tracking + Model Registry no Postgres) ----------
+FROM base AS mlflow
+RUN pip install mlflow==3.17.2 psycopg2-binary==2.9.13
+EXPOSE 5000
+# O comando (com a URI do Postgres) fica no docker-compose.yml.
+ENTRYPOINT ["mlflow", "server"]
+
+# ---------- Airflow (DAG pipeline_dados) ----------
+FROM apache/airflow:3.4.0-python3.12 AS airflow
+# Dependências dos scripts de python/treino/ que a DAG chama. O apache-airflow vai fixado no mesmo
+# pip install, como a imagem oficial recomenda, para o pip não trocar a versão do Airflow.
+RUN pip install --no-cache-dir apache-airflow==3.4.0 \
+    numpy==2.5.2 opencv-python-headless==5.0.0.93 scikit-image==0.26.0 pyyaml==6.0.3

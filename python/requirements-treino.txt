@@ -5,3 +5,5 @@ paho-mqtt==2.1.0
 mlflow==3.17.2
 jupyter==1.1.1
 scikit-image==0.26.0
+scikit-learn==1.9.1
+optuna==5.1.0
