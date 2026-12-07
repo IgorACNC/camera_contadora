@@ -9,18 +9,21 @@ dashboard (ex.: captura_mqtt.py, enviar_imagem.py) entram no histórico com orig
 import asyncio
 import contextlib
 import io
+import json
 import math
 import os
 import re
 import smtplib
 import ssl
 import time
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -36,6 +39,14 @@ TIMEOUT_CAPTURA_S = 30
 HISTORICO_INICIAL = 200
 CONFIG_PADRAO = {"auto_ativo": False, "intervalo_min": 10.0}
 INTERVALO_ENVIO_S = 60
+LIMITE_INFERENCIA_BYTES = 10 * 1024 * 1024  # o mesmo max_packet_size do Mosquitto
+ASSINATURAS_IMAGEM = (b"\xff\xd8\xff", b"\x89PNG")  # JPEG e PNG, os formatos que o contador decodifica
+MODELO_PRODUCAO, ALIAS_PRODUCAO = "contador-ovos-aedes", "producao"
+MODELO_CLASSICO = "classificador-ovos-hog"
+METRICAS_PRODUCAO = ("teste/mAP50", "teste/mAP50-95", "teste/precisao", "teste/recall", "teste/mae_contagem",
+                     "teste/erro_pct_contagem", "conf_contagem")
+METRICAS_CLASSICO = ("teste_f1", "teste_precision", "teste_recall", "teste_roc_auc")
+CACHE_MODELO_S = 60
 
 
 @dataclass
@@ -255,6 +266,44 @@ def _nome_arquivo(caminho) -> str | None:
     return re.split(r"[\\/]", caminho)[-1] if isinstance(caminho, str) else None
 
 
+def _mlflow_get(uri: str, rota: str, **params) -> dict:
+    url = f"{uri.rstrip('/')}/api/2.0/mlflow/{rota}?{urllib.parse.urlencode(params)}"
+    with urllib.request.urlopen(url, timeout=3) as resposta:
+        return json.load(resposta)
+
+
+def _metricas_da_run(uri: str, run_id: str, chaves) -> dict:
+    run = _mlflow_get(uri, "runs/get", run_id=run_id)["run"]
+    valores = {m["key"]: m["value"] for m in run.get("data", {}).get("metrics", [])}
+    return {k: valores.get(k) for k in chaves}
+
+
+def buscar_metricas_modelo() -> dict:
+    """Métricas de teste dos modelos registrados no MLflow (REST, sem depender do pacote mlflow).
+
+    Produção: a versão do YOLO com o alias @producao. Comparação (AM): a última versão do classificador
+    clássico. Qualquer falha vira {"disponivel": False, "motivo": ...}.
+    """
+    uri = os.getenv("MLFLOW_TRACKING_URI", "")
+    if not uri.startswith(("http://", "https://")):
+        return {"disponivel": False, "motivo": "MLflow não configurado"}
+    try:
+        versao = _mlflow_get(uri, "registered-models/alias", name=MODELO_PRODUCAO, alias=ALIAS_PRODUCAO)["model_version"]
+        producao = {"nome": MODELO_PRODUCAO, "versao": versao["version"],
+                    "metricas": _metricas_da_run(uri, versao["run_id"], METRICAS_PRODUCAO)}
+        versoes = _mlflow_get(uri, "model-versions/search", filter=f"name='{MODELO_CLASSICO}'").get("model_versions", [])
+        classico = None
+        if versoes:
+            ultima = max(versoes, key=lambda v: int(v["version"]))
+            classico = {"nome": MODELO_CLASSICO, "versao": ultima["version"],
+                        "metricas": _metricas_da_run(uri, ultima["run_id"], METRICAS_CLASSICO)}
+    except Exception as e:  # rede, HTTP (modelo ou alias inexistente) ou resposta inesperada
+        motivo = f"HTTP {e.code}" if hasattr(e, "code") else type(e).__name__
+        return {"disponivel": False, "motivo": f"MLflow indisponível ({motivo})"}
+    return {"disponivel": True, "producao": producao, "classico": classico,
+            "atualizado_em": agora().isoformat(timespec="seconds")}
+
+
 def campos_da_contagem(dados: dict) -> dict:
     """Colunas do banco a partir do JSON publicado pelo servico_contagem.py."""
     foto = _nome_arquivo(dados.get("arquivo"))
@@ -278,7 +327,7 @@ def criar_app(opcoes: Opcoes) -> FastAPI:
     trava_envio = asyncio.Lock()
     destinos = ler_destinos()
     estado = {"config": banco.ler_config(CONFIG_PADRAO), "proxima_auto": None, "etapa": None, "conf_ultimo": None,
-              "ultimo_envio": None}
+              "ultimo_envio": None, "modelo": None, "modelo_em": 0.0}
     loop_ref: dict = {}
 
     def agendar(coro_fn):
@@ -320,7 +369,7 @@ def criar_app(opcoes: Opcoes) -> FastAPI:
         estado["etapa"] = {"id": cid, "etapa": nome, "em": agora().isoformat(timespec="milliseconds"), **dados}
         await hub.enviar({"tipo": "etapa", **estado["etapa"]})
 
-    async def executar_captura(origem: str) -> dict:
+    async def executar_captura(origem: str, foto: bytes | None = None) -> dict:
         async with trava:
             inicio = agora()
             cid = banco.nova_captura(inicio.isoformat(timespec="seconds"), origem)
@@ -328,7 +377,7 @@ def criar_app(opcoes: Opcoes) -> FastAPI:
             await etapa(cid, "pedido", origem=origem)
             try:
                 t0 = time.perf_counter()
-                pedido = asyncio.ensure_future(asyncio.to_thread(camera.capturar, TIMEOUT_CAPTURA_S))
+                pedido = asyncio.ensure_future(asyncio.to_thread(camera.capturar, TIMEOUT_CAPTURA_S, foto))
                 # As falhas de pré-condição (broker ou serviço offline) acontecem na hora, antes de publicar:
                 # nesse caso a etapa "contando" não aparece e o erro fica no lugar dela.
                 await asyncio.wait({pedido}, timeout=0.1)
@@ -391,9 +440,50 @@ def criar_app(opcoes: Opcoes) -> FastAPI:
     async def api_estado():
         return status()
 
-    @app.get("/api/capturas")
+    @app.get("/api/capturas", summary="Histórico de capturas e inferências")
     async def api_capturas(limite: int = HISTORICO_INICIAL):
+        """As últimas capturas, da mais recente para a mais antiga (até 5000).
+
+        `origem` diz de onde veio cada uma: `manual`, `auto`, `api` (POST /api/inferir) ou `externa`.
+        """
         return banco.ultimas(max(1, min(limite, 5000)))
+
+    @app.post("/api/inferir", summary="Contar os ovos de uma imagem enviada")
+    async def api_inferir(imagem: UploadFile = File(..., description="Foto da palheta, JPEG ou PNG, até 10 MB")):
+        """Envia a imagem ao serviço de contagem (YOLO26s, via MQTT) e devolve a contagem.
+
+        A inferência entra no histórico com origem `api` e aparece ao vivo no dashboard. A resposta é o
+        registro da captura mais `url_anotada`, o caminho da imagem com as caixas dos ovos.
+
+        Erros: 400 arquivo vazio; 409 já há uma captura em andamento; 413 maior que 10 MB;
+        415 não é JPEG nem PNG; 503 broker ou serviço de contagem offline, ou sem resposta em 30 s.
+        """
+        dados = await imagem.read(LIMITE_INFERENCIA_BYTES + 1)
+        if not dados:
+            raise HTTPException(400, "Arquivo vazio")
+        if len(dados) > LIMITE_INFERENCIA_BYTES:
+            raise HTTPException(413, "Imagem maior que 10 MB")
+        if not dados.startswith(ASSINATURAS_IMAGEM):
+            raise HTTPException(415, "Formato não suportado: envie JPEG ou PNG")
+        if trava.locked():
+            raise HTTPException(409, "Já há uma captura em andamento")
+        registro = await executar_captura("api", foto=dados)
+        if registro["status"] != "ok":
+            raise HTTPException(503, registro["erro"])
+        anotada = registro.get("foto_anotada")
+        return {**registro, "url_anotada": f"/fotos/anotada/{anotada}" if anotada else None}
+
+    @app.get("/api/modelo", summary="Métricas de teste dos modelos registrados no MLflow")
+    async def api_modelo():
+        """Métricas do modelo em produção (`contador-ovos-aedes@producao`, YOLO26s) e da comparação de AM
+        (última versão de `classificador-ovos-hog`), lidas do MLflow em MLFLOW_TRACKING_URI.
+
+        Fica em cache por 60 s. Sem MLflow configurado ou no ar, devolve `disponivel: false`.
+        """
+        if estado["modelo"] is None or time.monotonic() - estado["modelo_em"] > CACHE_MODELO_S:
+            estado["modelo"] = await asyncio.to_thread(buscar_metricas_modelo)
+            estado["modelo_em"] = time.monotonic()
+        return estado["modelo"]
 
     @app.get("/api/relatorio/destinos")
     async def api_destinos_relatorio():

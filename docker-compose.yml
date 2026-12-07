@@ -1,7 +1,9 @@
-# Sobe broker MQTT + serviço de contagem + dashboard.
+# Sobe tudo com um comando: broker MQTT, serviço de contagem, dashboard/API, Postgres, MLflow e Airflow.
 #   docker compose up --build            # com a ESP32-CAM
 #   DASHBOARD_ARGS=--simular docker compose up --build   # sem câmera (fotos do dataset)
-# Dashboard em http://localhost:8000. A ESP32-CAM aponta o MQTT_HOST para o IP deste PC (porta 1883).
+# Portas no PC: 1883 MQTT, 8000 dashboard/API, 5000 MLflow, 8080 Airflow. O Postgres só é acessível
+# pela rede interna do Compose. A ESP32-CAM aponta o MQTT_HOST para o IP deste PC (porta 1883).
+# Usuário e senha do Postgres vêm do .env (POSTGRES_USER / POSTGRES_PASSWORD); o padrão é só para uso local.
 
 services:
   mosquitto:
@@ -33,9 +35,12 @@ services:
     restart: unless-stopped
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
+      # Métricas do modelo no painel "Modelo em produção" (GET /api/modelo).
+      MLFLOW_TRACKING_URI: http://mlflow:5000
     depends_on:
       - mosquitto
       - contador
+      - mlflow
     env_file:
       - path: .env
         required: false
@@ -46,5 +51,75 @@ services:
       # Mesma pasta do contador: o dashboard serve as fotos que ele salva.
       - capturas:/app/capturas
 
+  # Um Postgres com 3 bancos: airflow (metadados), mlflow (tracking/registry) e dados (capturas da DAG).
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dengueradar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dengueradar}
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-dados:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # 1 worker: uso local; o padrão (4) ocupava ~2,3 GB de RAM.
+  # allowed-hosts: o MLflow 3 recusa Host desconhecido (403); "mlflow" é o nome usado pelo dashboard.
+  mlflow:
+    build:
+      context: .
+      target: mlflow
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      --host 0.0.0.0 --port 5000 --workers 1
+      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-dengueradar}:${POSTGRES_PASSWORD:-dengueradar}@postgres:5432/mlflow
+      --artifacts-destination /mlartifacts --serve-artifacts
+      --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-artefatos:/mlartifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Airflow 3 em modo standalone (api-server, scheduler, dag-processor e triggerer num container).
+  # Login desligado (todos são admin): só para uso local.
+  airflow:
+    build:
+      context: .
+      target: airflow
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: standalone
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-dengueradar}:${POSTGRES_PASSWORD:-dengueradar}@postgres:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      AIRFLOW_CONN_DADOS: postgresql://${POSTGRES_USER:-dengueradar}:${POSTGRES_PASSWORD:-dengueradar}@postgres:5432/dados
+      TZ: ${TZ:-America/Sao_Paulo}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      # Bind: os dados preparados caem em python/datasets/ do PC, onde o treino já lê.
+      - ./python:/opt/airflow/projeto/python
+      - capturas:/opt/airflow/capturas:ro
+
 volumes:
   capturas:
+  postgres-dados:
+  mlflow-artefatos:

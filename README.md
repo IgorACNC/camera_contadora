@@ -2,7 +2,13 @@
 
 Sistema IoT que fotografa ovitrampas com uma **ESP32-CAM** e conta os ovos de *Aedes aegypti* com um modelo **YOLO**. O dashboard pede a foto via **MQTT**, um serviço Python roda o modelo e o resultado aparece no dashboard em tempo real.
 
-Projeto da disciplina **Sistemas Embarcados** (CESAR School) — Grupo 7, **DengueRadar**.
+Projeto das disciplinas **Sistemas Embarcados** e **Aprendizado de Máquina** (CESAR School) — Grupo 7, **DengueRadar**.
+
+A ovitrampa é a armadilha usada para monitorar o *Aedes aegypti* pelos ovos que as fêmeas depositam nela. O DengueRadar automatiza essa contagem: a câmera fotografa a palheta, o modelo YOLO26s conta os ovos e o dashboard mostra a série histórica, as métricas do modelo e uma API de inferência. A parte de Aprendizado de Máquina inclui a EDA, a comparação com modelos clássicos (HOG + MLP), o pipeline de dados no Airflow e o rastreamento de experimentos no MLflow.
+
+Google Sites: https://sites.google.com/cesar.school/grupo3-projeto1/in%C3%ADcio
+
+Relatório de Aprendizado de Máquina (modelo SBC): [`reports/Projeto_AM_Grupo7.pdf`](reports/Projeto_AM_Grupo7.pdf), com a fonte editável em [`reports/Projeto_AM_Grupo7.docx`](reports/Projeto_AM_Grupo7.docx).
 
 ## Equipe
 
@@ -15,15 +21,6 @@ Projeto da disciplina **Sistemas Embarcados** (CESAR School) — Grupo 7, **Deng
 | Lucas S. M. Caldas | `@Souto1002` |
 | Raul V. F. Silva | `@raulferraz85` |
 | William M. J. Souza | `@william-mjsouza` |
-
-## Requisitos da disciplina
-
-- ✅ ESP32 (ESP32-CAM) com sensor de imagem OV2640
-- ✅ Wi-Fi + MQTT (Mosquitto)
-- ✅ Firmware PlatformIO + FreeRTOS (task `mqtt_camera`)
-- ✅ Dashboard em tempo real
-- ✅ Relatório por e-mail (bônus)
-- ✅ Estrutura do repositório
 
 ## Arquitetura
 
@@ -129,10 +126,19 @@ Mais detalhes: [Dashboard](#dashboard-tempo-real) · [Serviço de contagem](appl
 
 ## Rodar com Docker
 
-Alternativa aos passos 2, 3 e 5: sobe o Mosquitto, o serviço de contagem e o dashboard com um comando. Só precisa do Docker (com Compose).
+Alternativa aos passos 2, 3 e 5: sobe tudo com um comando. Só precisa do Docker (com Compose).
+
+| Serviço | Porta no PC | O que faz |
+|---|---|---|
+| `mosquitto` | 1883 | Broker MQTT |
+| `contador` | — | Serviço de contagem (YOLO, CPU) |
+| `dashboard` | 8000 | Dashboard e API (FastAPI + React) |
+| `postgres` | — (só rede interna) | Postgres 17 com os bancos `airflow`, `mlflow` e `dados` |
+| `mlflow` | 5000 | Servidor MLflow (tracking e Model Registry no Postgres, artefatos no volume `mlflow-artefatos`) |
+| `airflow` | 8080 | Airflow 3 (standalone) com a DAG `pipeline_dados` |
 
 ```sh
-cp .env.example .env                              # opcional: SMTP do relatório
+cp .env.example .env                              # opcional: SMTP do relatório e senha do Postgres
 docker compose up --build                         # com a ESP32-CAM
 DASHBOARD_ARGS=--simular docker compose up --build  # sem câmera (fotos do dataset)
 ```
@@ -143,7 +149,17 @@ No PowerShell, para simular: `$env:DASHBOARD_ARGS="--simular"; docker compose up
 - **Câmera:** o `MQTT_HOST` do `secrets.h` continua sendo o IP do PC. A porta 1883 do container é publicada no PC (libere no firewall, como no passo 3).
 - **Capturas:** ficam no volume `capturas`, compartilhado entre o contador e o dashboard (inclui o `dashboard.db`). Para copiar: `docker compose cp contador:/app/capturas ./capturas`.
 - **GPU NVIDIA:** a imagem usa o PyTorch de CPU. Para CUDA, defina `TORCH_INDEX_URL=https://download.pytorch.org/whl/cu126` antes do build e adicione `gpus: all` ao serviço `contador` no `docker-compose.yml`.
-- **Treino e MLflow** continuam fora do Docker (venv local).
+- **Postgres:** usuário e senha vêm do `.env` (`POSTGRES_USER`, `POSTGRES_PASSWORD`). Sem eles, o padrão é `dengueradar`/`dengueradar`, aceitável só porque o Postgres não é publicado fora do Compose. A senha fica gravada no volume `postgres-dados` na primeira subida.
+- **Airflow:** http://localhost:8080. O login está **desligado** (todos entram como admin, `SIMPLE_AUTH_MANAGER_ALL_ADMINS`), só para uso local: não exponha a porta 8080 fora do PC.
+  - A DAG `pipeline_dados` (`dags/pipeline_dados.py`) roda uma vez por dia e faz:
+    1. a ingestão do zip do dataset (SHA-256 e contagens);
+    2. a ingestão das capturas concluídas do dashboard para a tabela `capturas` do banco `dados`;
+    3. o `preparar_dataset.py` e o `gerar_recortes.py`;
+    4. a validação dos recortes (formato, classes, proporção e fotos sem vazamento entre splits).
+  - Ela grava `python/datasets/recortes/manifesto.json`. As tarefas são idempotentes.
+  - **Disparar na hora:** pelo botão *Trigger* da UI, ou `docker compose exec airflow airflow dags trigger pipeline_dados`.
+  - **Onde ficam os dados:** a pasta `python/` do PC é montada no container, então os dados preparados caem em `python/datasets/`, onde os scripts de treino do venv já leem.
+- **MLflow:** http://localhost:5000. O treino roda no venv; o MLflow roda no Compose ou local. Para os scripts usarem o servidor do Compose, defina antes `$env:MLFLOW_TRACKING_URI="http://localhost:5000"` (PowerShell). Sem a variável, eles usam o `python/mlflow.db` local.
 
 ## Firmware da câmera (outro repositório)
 
@@ -221,6 +237,7 @@ Página web que dispara as capturas e mostra as métricas ao vivo: contagem e fo
 - **Backend:** `python/servidor_dashboard.py` (FastAPI). Mantém a conexão MQTT aberta e manda eventos ao navegador por WebSocket. O histórico fica em `capturas/dashboard.db` (SQLite).
 - **Frontend:** `dashboard-web/` (React + Vite + Recharts).
 - **Disparo:** botão "Capturar agora" e captura automática a cada N minutos, configurável na própria página. O limiar de confiança é o do serviço e só é exibido.
+- **Painel "Modelo em produção":** mostra as métricas de teste do modelo em produção (`contador-ovos-aedes@producao`: mAP50, precisão, recall, MAE e limiar) e a comparação com o classificador clássico (`classificador-ovos-hog`), lidas do MLflow em `MLFLOW_TRACKING_URI`. No Docker, a variável já aponta para o serviço `mlflow`. Sem ela, ou com o MLflow fora do ar, o painel mostra "Métricas do modelo indisponíveis" e o resto continua funcionando.
 - **Origem "externa":** toda contagem publicada pelo serviço entra no histórico. As que não foram pedidas pelo dashboard (por exemplo, uma foto pedida pelo `captura_mqtt.py` ou enviada pelo `enviar_imagem.py`) aparecem com origem **externa**.
 
 **Instalar (uma vez só):**
@@ -247,6 +264,31 @@ Abra **http://localhost:8000**. Opções:
 | `--mqtt-host <IP>` / `--mqtt-port` | Broker MQTT (padrão `localhost:1883`) |
 | `--simular` | Sem câmera: em vez de pedir à câmera, publica uma foto de teste do dataset em `ovitrampa/cam1/foto`. Precisa do `servico_contagem.py` rodando, que conta igual ao fluxo real |
 | `--host 0.0.0.0` | Deixa abrir o dashboard de outro computador ou celular na mesma rede |
+
+### API de inferência
+
+O dashboard também é a API do projeto. A inferência é feita pelo serviço de contagem (YOLO26s): a imagem enviada é publicada em `ovitrampa/cam1/foto`, e a resposta é a contagem que ele devolve via MQTT. Cada inferência entra no histórico com origem `api` e aparece ao vivo no dashboard.
+
+```sh
+curl -F "imagem=@foto.jpg" http://localhost:8000/api/inferir
+```
+
+No PowerShell, use `curl.exe` (o `curl` de lá é outro comando): `curl.exe -F "imagem=@foto.jpg" http://localhost:8000/api/inferir`.
+
+| Rota | O que faz |
+|------|-----------|
+| `POST /api/inferir` | Recebe a imagem (campo `imagem`, JPEG ou PNG, até 10 MB) e devolve o registro da captura (`ovos`, `conf_media`, `tempo_inferencia_ms`...) e `url_anotada`, o caminho da foto com as caixas |
+| `GET /api/capturas?limite=N` | Histórico de capturas e inferências, da mais recente para a mais antiga |
+| `GET /api/modelo` | Métricas de teste dos modelos registrados no MLflow (cache de 60 s) |
+
+Erros do `POST /api/inferir`:
+- **400:** arquivo vazio;
+- **409:** já há uma captura em andamento;
+- **413:** imagem maior que 10 MB;
+- **415:** não é JPEG nem PNG;
+- **503:** broker ou serviço de contagem offline, ou sem resposta em 30 s.
+
+A documentação interativa (Swagger) fica em **http://localhost:8000/docs**.
 
 ### Enviar relatório PDF por e-mail
 
@@ -285,6 +327,7 @@ Todos os comandos rodam a partir da raiz, com `python/.venv/Scripts/python.exe`:
 | `python/treino/treinar.py` | Treina o YOLO26s (150 épocas, patience 30). Opções: `--batch` (padrão 8), `--workers` (padrão 2) e `--retomar <last.pt>`, que continua um treino interrompido, inclusive em outra máquina. |
 | `python/treino/avaliar_contagem.py` | Imprime mAP50, mAP50-95, precisão e recall no teste. Escolhe na validação o limiar de confiança de menor erro de contagem (MAE) e mede o MAE no teste. Salva o limiar em `weights/conf_contagem.txt`. |
 | `python/treino/gerar_recortes.py` | Gera o dataset de recortes 32×32 "ovo" × "não-ovo" para os modelos clássicos, em `python/datasets/recortes/{train,valid,test}.npz` (rodar depois do `preparar_dataset.py`). Também traz `extrair_hog`, que extrai as 324 features HOG de cada recorte. |
+| `python/treino/treinar_classicos.py` | Treina e compara os modelos clássicos sobre o HOG dos recortes: baseline (Regressão Logística), KNN, Random Forest e MLP, com CV de 5 folds agrupada por foto e otimização com Optuna. Escolhe o melhor pela CV, avalia uma vez no teste e registra no MLflow. Leva ~53 min na CPU. Saídas em `python/runs/classicos/`. Rodar depois do `gerar_recortes.py`: `python/.venv/Scripts/python.exe python/treino/treinar_classicos.py`. |
 | `python/treino/registrar_mlflow.py` | Importa no MLflow um treino já feito (padrão: `ovos_yolo26s-2`) e registra o modelo com o alias `producao`. Veja [MLflow](#mlflow-rastreamento-de-experimentos-e-registro-do-modelo). |
 | `python/contar_ovos.py <imagens...>` | Mostra "N ovos" por imagem e salva as imagens anotadas em `capturas/anotadas/`. Opções: `--modelo` (caminho ou `models:/...` do MLflow) e `--conf`. |
 
@@ -300,6 +343,7 @@ O treino, a avaliação e o modelo ficam registrados no **MLflow** (`python/rast
 - **Treino** (`treinar.py`): cada treino vira uma run com todos os argumentos, as perdas, a mAP, a precisão, o recall e o learning rate por época (ao vivo), os gráficos e o `best.pt`. O id da run fica em `runs/<treino>/mlflow_run_id.txt`, então o `--retomar` continua na mesma run. Use `--nome-run` para dar um nome, ou `--sem-mlflow` para desligar.
 - **Avaliação** (`avaliar_contagem.py`): grava na run do treino as métricas do teste (`teste/mAP50`, `teste/mae_contagem`...), a curva MAE x limiar da validação e o limiar escolhido. Com `--registrar`, publica o modelo; com `--alias producao`, também move o alias para essa versão.
 - **Modelo registrado:** `contador-ovos-aedes`, no formato pyfunc. Leva o `best.pt` e o `conf_contagem.txt`. Recebe um DataFrame com a coluna `imagem` (caminho) e devolve `ovos` e `conf_media`.
+- **Modelos clássicos** (`treinar_classicos.py`): os experimentos `am-baseline`, `am-comparacao` e `am-otimizacao` (uma run aninhada por tentativa do Optuna) guardam métricas de CV, de validação e as matrizes de confusão. O vencedor fica registrado como `classificador-ovos-hog`.
 
 **Registrar o modelo que já vem no repositório** (não precisa de dataset nem de GPU):
 
@@ -307,7 +351,9 @@ O treino, a avaliação e o modelo ficam registrados no **MLflow** (`python/rast
 python/.venv/Scripts/python.exe python/treino/registrar_mlflow.py   # importa ovos_yolo26s-2 e cria a versão @producao
 ```
 
-**Abrir a interface** (http://localhost:5000):
+**Servidor do Compose:** o serviço `mlflow` do `docker-compose.yml` guarda as runs e o Model Registry no Postgres e os artefatos no volume `mlflow-artefatos`. Para usá-lo, defina `MLFLOW_TRACKING_URI=http://localhost:5000` (ver [Rodar com Docker](#rodar-com-docker)).
+
+**Abrir a interface do MLflow local** (http://localhost:5000; pare o serviço `mlflow` do Compose antes, porque a porta é a mesma):
 
 ```powershell
 python/.venv/Scripts/mlflow.exe ui --backend-store-uri sqlite:///python/mlflow.db
@@ -333,7 +379,10 @@ https://universe.roboflow.com/mosquito-eggs/aedes-eggs-mntab/dataset/6
 | `esp32-esp8266/` | Submódulo com o firmware da ESP32-CAM (PlatformIO + FreeRTOS) |
 | `python/` | Scripts de captura (`captura_mqtt.py`), contagem (`contar_ovos.py`) e treino (`treino/`), além do zip do dataset |
 | `python/treino/gerar_recortes.py` | Dataset de recortes "ovo" × "não-ovo" + features HOG para os modelos clássicos |
-| `notebooks/` | EDA e experimentos (`01_eda.ipynb`: análise exploratória e preparação dos dados, executado com as saídas) |
+| `reports/` | Relatório de Aprendizado de Máquina (modelo SBC), em PDF e `.docx` |
+| `dags/` | DAG do Airflow (`pipeline_dados.py`): ingestão, preparação e disponibilização dos dados para treino |
+| `docker/postgres/` | `init.sql`: cria os bancos `mlflow` e `dados` na primeira subida do Postgres |
+| `notebooks/` | EDA e experimentos (`01_eda.ipynb`: análise exploratória e preparação dos dados; `02_modelagem.ipynb`: validação, comparação e otimização dos modelos clássicos e comparação com o YOLO; ambos executados com as saídas) |
 | `applications/README.md` | Índice das aplicações (backend, frontend e contador) |
 | `applications/contador/` | Serviço de contagem via MQTT (`servico_contagem.py`) e script de teste (`enviar_imagem.py`) |
 | `python/dashboard/` | Backend do dashboard (API, WebSocket, cliente MQTT, SQLite) |

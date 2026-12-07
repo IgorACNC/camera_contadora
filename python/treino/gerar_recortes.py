@@ -105,7 +105,9 @@ def mediana_global() -> float:
 def gerar_split(split, rng, lado_padrao):
     X, y, grupo, nomes = [], [], [], []
     perdidos = 0
-    imagens = sorted(p for p in (DATASET / split / "images").iterdir() if p.is_file())
+    # Ordem por nome sem diferenciar maiúsculas, igual em Windows e Linux: a ordem decide o que o rng
+    # sorteia para cada imagem (sorted(Path) só ignora maiúsculas no Windows).
+    imagens = sorted((p for p in (DATASET / split / "images").iterdir() if p.is_file()), key=lambda p: p.name.lower())
     for img in imagens:
         cinza = cv2.imread(str(img), cv2.IMREAD_GRAYSCALE)
         altura, largura = cinza.shape

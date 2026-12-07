@@ -1,6 +1,6 @@
 import { fmtMs, fmtPct } from "../formato.js";
 
-function Kpi({ rotulo, valor, detalhe, destaque }) {
+export function Kpi({ rotulo, valor, detalhe, destaque }) {
   return (
     <div className={`kpi ${destaque ? "destaque" : ""}`}>
       <span className="kpi-rotulo">{rotulo}</span>
